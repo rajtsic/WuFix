@@ -24,14 +24,16 @@ if not "%errorlevel%"=="0" (
 ) else ( goto gotAdmin )
 
 :UACPrompt
-REM --> Create a VBScript to prompt for UAC elevation
-echo Set UAC = CreateObject^("Shell.Application"^) > "%temp%\getadmin.vbs"
-set "params=%*"
-echo UAC.ShellExecute "cmd.exe", "/c ""%~f0"" %params:"=""%", "", "runas", 1 >> "%temp%\getadmin.vbs"
+REM --> Create a VBScript to prompt for UAC elevation.
+REM --> Keep this simple: this script does not use command-line arguments, and escaping %* inside an echo
+REM --> statement can corrupt the generated VBScript when no arguments are present.
+set "getAdminVbs=%temp%\getadmin.vbs"
+> "%getAdminVbs%" echo Set UAC = CreateObject^("Shell.Application"^)
+>> "%getAdminVbs%" echo UAC.ShellExecute "cmd.exe", "/c ""%~f0""", "", "runas", 1
 
 REM --> Run the VBScript to prompt for UAC elevation
-cscript.exe //nologo "%temp%\getadmin.vbs"
-del "%temp%\getadmin.vbs" 2>nul
+cscript.exe //nologo "%getAdminVbs%"
+del "%getAdminVbs%" 2>nul
 exit /B
 
 :gotAdmin
