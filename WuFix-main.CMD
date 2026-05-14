@@ -1,4 +1,5 @@
 @echo off
+setlocal EnableExtensions
 REM --> ::: sources :::
 REM --> how it started -> https://answers.microsoft.com/en-us/windows/forum/all/windows-update-error/1b2ed12d-7758-43f7-9238-412c915fd317
 REM --> https://github.com/NicoKnowsTech/NicoKnowsTech/blob/main/NKT_TOOL.bat
@@ -8,18 +9,15 @@ REM --> https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/r
 REM --> https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder?view=windows-11
 
 
-REM --> Check for permissions and gain admin privileges
-IF "%PROCESSOR_ARCHITECTURE%" EQU "amd64" (
-    >nul 2>&1 "%SYSTEMROOT%\SysWOW64\cacls.exe" "%SYSTEMROOT%\SysWOW64\config\system"
-) ELSE (
-    >nul 2>&1 "%SYSTEMROOT%\system32\cacls.exe" "%SYSTEMROOT%\system32\config\system"
-)
+REM --> Check for permissions and gain admin privileges.
+REM --> net session is a stable admin check on modern Windows and avoids the deprecated/removed WMIC/CACLS paths.
+>nul 2>&1 net session
 
 REM --> If error flag set, we do not have admin.
-if '%errorlevel%' NEQ '0' (
-    REM --> Retrieve SID value of the default none admin user, storing it in TXT file.
-    for /f %%G in ('powershell -Command "(New-Object System.Security.Principal.NTAccount('%USERNAME%')).Translate([System.Security.Principal.SecurityIdentifier]).Value"') do (
-        echo %%G > "%~dp0sidtemp.txt"
+if not "%errorlevel%"=="0" (
+    REM --> Retrieve SID value of the current user before UAC elevation, storing it in TXT file.
+    for /f "usebackq delims=" %%G in (`powershell.exe -NoProfile -Command "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value"`) do (
+        > "%~dp0sidtemp.txt" echo %%G
     )
     echo Requesting administrative privileges...
     goto UACPrompt
@@ -28,12 +26,12 @@ if '%errorlevel%' NEQ '0' (
 :UACPrompt
 REM --> Create a VBScript to prompt for UAC elevation
 echo Set UAC = CreateObject^("Shell.Application"^) > "%temp%\getadmin.vbs"
-set params= %*
-echo UAC.ShellExecute "cmd.exe", "/c ""%~s0"" %params:"=""%", "", "runas", 1 >> "%temp%\getadmin.vbs"
+set "params=%*"
+echo UAC.ShellExecute "cmd.exe", "/c ""%~f0"" %params:"=""%", "", "runas", 1 >> "%temp%\getadmin.vbs"
 
 REM --> Run the VBScript to prompt for UAC elevation
-"%temp%\getadmin.vbs"
-del "%temp%\getadmin.vbs"
+cscript.exe //nologo "%temp%\getadmin.vbs"
+del "%temp%\getadmin.vbs" 2>nul
 exit /B
 
 :gotAdmin
@@ -41,46 +39,50 @@ pushd "%CD%"
 CD /D "%~dp0"
 REM -------------------- from this point we are admin --------------------
 
-REM --> Retrieve the value of SID from the sidtemp.txt file
-set /p SID=<"%~dp0sidtemp.txt"
-REM --> The SID value have a space in it, remove this space.
-set "SID=%SID:~0,-1%"
-REM --> feeling cute might delete later.
-del "%~dp0sidtemp.txt"
-
-
-
-REM --> Just go to C: drive, some start cmd in other drives for some reason. 
-cd C:\
-
-REM ---> checking if the user uses windows 10 or windows 11, works on both windows 10
-for /f "delims=" %%G in ('systeminfo ^| find "OS Name"') do set "OS_NAME=%%G"
-echo %OS_NAME% | findstr /i /c:"Windows 11" /c:"Windows 10" > nul
-if %errorlevel% equ 0 (
-    if not "%OS_NAME%"=="%OS_NAME:*Windows 11=%" (
-        echo Your operating system is Windows 11
-		set "windowsOS=win11"
-    ) else if not "%OS_NAME%"=="%OS_NAME:*Windows 10=%" (
-        echo Your operating system is Windows 10
-		set "windowsOS=win10"
-    ) else (
-        echo Unknown OS - %OS_NAME%
-		echo Cannot find OS - make a post witch screenshot in @ https://github.com/rajtsic/WuFix/issues
-        echo Press anykey to exit.
-		pause >nul
-		exit
-    )
+REM --> Retrieve the original user's SID. If the script was started already elevated,
+REM --> sidtemp.txt will not exist, so fall back to the current elevated user.
+if exist "%~dp0sidtemp.txt" (
+    set /p SID=<"%~dp0sidtemp.txt"
+    del "%~dp0sidtemp.txt" 2>nul
+) else (
+    for /f "usebackq delims=" %%G in (`powershell.exe -NoProfile -Command "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value"`) do set "SID=%%G"
+)
+if not defined SID (
+    echo Could not determine the user SID. User-specific tweaks will be skipped where required.
 )
 
 
-echo DISCLAIMER: This open-source script automates common IT tasks using built-in Windows commands. 
-echo It does not rely on third-party applications or tools. 
-echo By using this tool, you accept sole responsibility for any potential damage. 
-echo If you do not agree, please close this window. 
+
+REM --> Just go to C: drive, some start cmd in other drives for some reason.
+cd C:\
+
+REM ---> checking if the user uses Windows 10 or Windows 11.
+for /f "usebackq delims=" %%G in (`powershell.exe -NoProfile -Command "(Get-CimInstance Win32_OperatingSystem).Caption"`) do set "OS_NAME=%%G"
+echo %OS_NAME% | findstr /i /c:"Windows 11" /c:"Windows 10" > nul
+if not "%errorlevel%"=="0" (
+    echo Unsupported or unknown OS - %OS_NAME%
+    echo Cannot find a supported OS - make a post with a screenshot at https://github.com/rajtsic/WuFix/issues
+    echo Press any key to exit.
+    pause >nul
+    exit /b 1
+)
+if not "%OS_NAME%"=="%OS_NAME:*Windows 11=%" (
+    echo Your operating system is Windows 11
+    set "windowsOS=win11"
+) else (
+    echo Your operating system is Windows 10
+    set "windowsOS=win10"
+)
+
+
+echo DISCLAIMER: This open-source script automates common IT tasks using built-in Windows commands.
+echo It does not rely on third-party applications or tools.
+echo By using this tool, you accept sole responsibility for any potential damage.
+echo If you do not agree, please close this window.
 
 
 :atYourOwnRisk
-set /p user_input=Are you sure you want to Proceed at your own risk? (y/n) 
+set /p user_input=Are you sure you want to Proceed at your own risk? (y/n)
 if /i "%user_input%"=="y" (
     echo.
 ) else if /i "%user_input%"=="n" (
@@ -99,7 +101,7 @@ echo Different types of levels for the script
 echo 1. Windows update fix + among other good things.
 echo 2. Only Windows update fix script.
 echo 3. I wanna decide everything myself
-set /p user_input=What will you choose? 
+set /p user_input=What will you choose?
 if /i "%user_input%"=="1" (
     echo You chose Normal.
     set "user_decision=normal"
@@ -125,20 +127,15 @@ if /i "%user_input%"=="1" (
 REM --->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> for all including wufix  <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
 
 
-REM --> Check if restore is enabled and enable it if not
-echo Checking if restore is enabled
-wmic.exe /Namespace:\\root\default Path SystemRestore Get DisableSR, EnableStatus | findstr /i "Disabled" | findstr /i "No"
-if %errorlevel% neq 0 (
-    echo System restore is disabled. Enabling...
-    wmic.exe /Namespace:\\root\default Path SystemRestore Call Enable "C:\"
-) else (
-    echo System restore is already enabled.
-)
+REM --> Enable System Restore on the system drive. WMIC is deprecated/removed on newer Windows 11 builds,
+REM --> so use PowerShell cmdlets instead.
+echo Checking and enabling System Restore on %SystemDrive%\
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "try { Enable-ComputerRestore -Drive '%SystemDrive%\' -ErrorAction Stop; Write-Host 'System Restore is enabled or was already enabled.'; exit 0 } catch { Write-Host ('System Restore enable skipped/failed: ' + $_.Exception.Message); exit 0 }"
 
 
-REM --> Start a restore point using PowerShell with admin privileges
+REM --> Start a restore point using PowerShell. Windows permits only one Checkpoint-Computer restore point per day.
 echo Starting a restore point...
-PowerShell -NoProfile -ExecutionPolicy Bypass -Command "& {Start-Process PowerShell -ArgumentList '-NoProfile -ExecutionPolicy Bypass -NoExit -Command ""Checkpoint-Computer -Description \""PreWufix\"" -RestorePointType \""MODIFY_SETTINGS\""; Start-Sleep -Seconds 2; Exit""' -Verb RunAs}"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "try { Checkpoint-Computer -Description 'PreWufix' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; Write-Host 'Restore point created.' } catch { Write-Host ('Restore point skipped/failed: ' + $_.Exception.Message) }"
 
 
 REM Wait for the restore point to be completed
@@ -182,20 +179,25 @@ set "services=trustedinstaller wuauserv bits cryptsvc"
 
 REM --> Check and set startup type for each service
 for %%s in (%services%) do (
-    sc qc %%s | findstr "START_TYPE" | findstr /i "AUTO" > nul
+    sc qc %%s >nul 2>&1
     if errorlevel 1 (
-        sc config %%s start= auto
-        echo Startup type for %%s service set to automatic.
+        echo Service %%s not found; skipping.
     ) else (
-        echo Startup type for %%s service is already set to automatic.
+        sc qc %%s | findstr "START_TYPE" | findstr /i "AUTO" > nul
+        if errorlevel 1 (
+            sc config %%s start= auto
+            echo Startup type for %%s service set to automatic.
+        ) else (
+            echo Startup type for %%s service is already set to automatic.
+        )
     )
 )
 echo Startup type set as automatic for the services.
 
-REM ---> if user choose only wufix, we will jump over to only wufix part. 
+REM ---> if user choose only wufix, we will jump over to only wufix part.
 if /i "%user_decision%"=="wufix" (
     goto wuFixOnly
-) 
+)
 
 REM --->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> works on windows 10 and windows 11 <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
 REM ---> everything is tested in windows 10 and windows 11 - 2023-09-29
@@ -215,12 +217,17 @@ set "services=XblAuthManager XblGameSave XboxNetApiSvc XboxGipSvc xbgm"
 
 REM --> Check and set startup type for each service
 for %%s in (%services%) do (
-    sc qc %%s | findstr "START_TYPE" | findstr /i "DEMAND" > nul
+    sc qc %%s >nul 2>&1
     if errorlevel 1 (
-        sc config %%s start= demand
-        echo Startup type for %%s service set to demand.
+        echo Service %%s not found; skipping.
     ) else (
-        echo Startup type for %%s service is already set to demand.
+        sc qc %%s | findstr "START_TYPE" | findstr /i "DEMAND" > nul
+        if errorlevel 1 (
+            sc config %%s start= demand
+            echo Startup type for %%s service set to demand.
+        ) else (
+            echo Startup type for %%s service is already set to demand.
+        )
     )
 )
 echo Startup type set as demand for the services.
@@ -250,7 +257,7 @@ powercfg -changename 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c "Big Performance"
 
 REM --> Add registry values to enable Processor Performance Boost Mode - some computer is not compatible with this, and will not enable this.
 echo Adding registry values enable Processor Performance Boost Mode...
-reg add "HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\be337238-0d82-4146-a960-4f3749d470c7" /v "BoostState" /t REG_DWORD /d 1 /f 
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\be337238-0d82-4146-a960-4f3749d470c7" /v "BoostState" /t REG_DWORD /d 1 /f
 reg add "HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\be337238-0d82-4146-a960-4f3749d470c7" /v "BoostValue" /t REG_DWORD /d 0x3 /f
 
 REM --> Add registry values to see minimum and maximum processor states - some computer is not compatible with this, and will not enable this.
@@ -287,11 +294,11 @@ reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power" /v Hiberbo
 REM --> want to set system propterties performance options to optimal
 REM --> however, it doesn't i disable the following
 REM --> Disable animation windows when minimising/maximising
-REM --> Disable animate taskbar 
-REM --> Disable peak. 
+REM --> Disable animate taskbar
+REM --> Disable peak.
 echo making performance changes to visual effects
 reg add "HKEY_USERS\%SID%\Control Panel\Desktop" /v UserPreferencesMask /t REG_BINARY /d 9032078010000000 /f
-echo Registry values changed. 
+echo Registry values changed.
 
 REM -->  set visual effect to custom
 echo Setting visual effects to Custom
@@ -325,15 +332,15 @@ echo Microsoft Old Teams is not running.
 
 REM ---> Deleting Teams cache
 echo Deleting Teams cache
-del /s /f /q %appdata%\Microsoft\Teams\*.* 2> nul
-rmdir /s /q %appdata%\Microsoft\Teams 2> nul
+del /s /f /q "%appdata%\Microsoft\Teams\*.*" 2> nul
+rmdir /s /q "%appdata%\Microsoft\Teams" 2> nul
 echo Teams cache deleted...
 
 
 REM ---> Deleting Outlook cache
 echo Deleting Outlook cache
-del /s /f /q %localappdata%\Microsoft\Outlook\RoamCache*.* 2> nul
-rmdir /s /q %localappdata%\Microsoft\Outlook\RoamCache 2> nul
+del /s /f /q "%localappdata%\Microsoft\Outlook\RoamCache\*.*" 2> nul
+rmdir /s /q "%localappdata%\Microsoft\Outlook\RoamCache" 2> nul
 echo Outlook cache deleted...
 
 
@@ -378,12 +385,12 @@ echo Registry values added
 
 REM --->if /i "%windowsOS%"=="win11" (
 REM --->    goto win11
-REM --->) 
+REM --->)
 REM ---> ready to use if if we find problems with win 11
 
 REM --->if /i "%windowsOS%"=="win10" (
 REM --->    goto win10
-REM --->) 
+REM --->)
 REM ---> ready to use if if we find problems with win 10
 
 REM --->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> for windows 11 only <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
@@ -401,16 +408,16 @@ REM --> Deletes temporary files from the Windows system directories
 REM --> Cleans up the Windows temp folder, prefetch files, and user temp folder
 echo Starting to clean Temporary file from Windws system directories...
 echo.
-del /s /f /q c:\windows\temp\*.* 2> nul
-rd /s /q c:\windows\temp 2> nul
-md c:\windows\temp 2> nul
-del /s /f /q C:\WINDOWS\Prefetch 2> nul
-del /s /f /q %temp%\*.* 2> nul
-rd /s /q %temp% 2> nul
-md %temp% 2> nul
+del /s /f /q "%SystemRoot%\Temp\*.*" 2> nul
+rd /s /q "%SystemRoot%\Temp" 2> nul
+md "%SystemRoot%\Temp" 2> nul
+del /s /f /q "%SystemRoot%\Prefetch\*.*" 2> nul
+del /s /f /q "%temp%\*.*" 2> nul
+rd /s /q "%temp%" 2> nul
+md "%temp%" 2> nul
 rd /s /q c:\windows\tempor~1 2> nul
 del /f /q c:\windows\tempor~1 2> nul
-rd /s /q c:\windows\temp 2> nul
+rd /s /q "%SystemRoot%\Temp" 2> nul
 del /f /q c:\windows\temp 2> nul
 rd /s /q c:\windows\tmp 2> nul
 del /f /q c:\windows\tmp 2> nul
@@ -431,30 +438,28 @@ echo Temporary files removed.
 
 REM --> Delete and reset Windows Update policies
 echo Deleting and resetting Windows Update policies...
-reg delete "HKCU\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" /f
-reg delete "HKEY_USERS\%SID%\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" /f
-reg delete "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" /f
-reg delete "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\WindowsUpdate" /f
-reg delete "HKEY_USERS\%SID%\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\WindowsUpdate" /f
-reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\WindowsUpdate" /f
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" /f 2>nul
+reg delete "HKEY_USERS\%SID%\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" /f 2>nul
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" /f 2>nul
+reg delete "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\WindowsUpdate" /f 2>nul
+reg delete "HKEY_USERS\%SID%\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\WindowsUpdate" /f 2>nul
+reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\WindowsUpdate" /f 2>nul
 echo Windows Update policies have been deleted and reset.
- 
- 
+
+
 REM --> Delete BITS cache
 echo Deleting BITS cache...
-del /s /q /f "%ALLUSERSPROFILE%\Application Data\Microsoft\Network\Downloader\qmgr*.dat" 
+del /s /q /f "%ALLUSERSPROFILE%\Application Data\Microsoft\Network\Downloader\qmgr*.dat"
 del /s /q /f "%ALLUSERSPROFILE%\Microsoft\Network\Downloader\qmgr*.dat"
 echo BITS cache has been deleted.
 
 
 REM --> Clear Windows Update cache by renaming files and folders
 echo Clearing Windows Update cache...
-ren %SYSTEMROOT%\winsxs\pending.xml pending.xml.bak
-ren %SYSTEMROOT%\SoftwareDistribution SoftwareDistribution.bak
-ren %SYSTEMROOT%\SoftwareDistribution\DataStore DataStore.bak
-ren %SYSTEMROOT%\SoftwareDistribution\Download Download.bak
-ren %SYSTEMROOT%\System32\catroot2 catroot2.bak
-ren %SYSTEMROOT%\WindowsUpdate.log WindowsUpdate.log.bak 
+call :SafeRename "%SYSTEMROOT%\winsxs\pending.xml"
+call :SafeRename "%SYSTEMROOT%\SoftwareDistribution"
+call :SafeRename "%SYSTEMROOT%\System32\catroot2"
+call :SafeRename "%SYSTEMROOT%\WindowsUpdate.log"
 echo Windows Update cache has been cleared.
 
 
@@ -467,41 +472,41 @@ echo BITS service and Windows Update service have been reset to the default secu
 
 REM --> Register DLL files
 echo Registering DLL files...
-regsvr32.exe /s %windir%\system32\atl.dll 
-regsvr32.exe /s %windir%\system32\urlmon.dll 
-regsvr32.exe /s %windir%\system32\mshtml.dll 
-regsvr32.exe /s %windir%\system32\shdocvw.dll 
-regsvr32.exe /s %windir%\system32\browseui.dll 
-regsvr32.exe /s %windir%\system32\jscript.dll 
-regsvr32.exe /s %windir%\system32\vbscript.dll 
-regsvr32.exe /s %windir%\system32\scrrun.dll 
-regsvr32.exe /s %windir%\system32\msxml.dll 
-regsvr32.exe /s %windir%\system32\msxml3.dll 
-regsvr32.exe /s %windir%\system32\msxml6.dll 
-regsvr32.exe /s %windir%\system32\actxprxy.dll 
-regsvr32.exe /s %windir%\system32\softpub.dll 
-regsvr32.exe /s %windir%\system32\wintrust.dll 
-regsvr32.exe /s %windir%\system32\dssenh.dll 
-regsvr32.exe /s %windir%\system32\rsaenh.dll 
-regsvr32.exe /s %windir%\system32\gpkcsp.dll 
-regsvr32.exe /s %windir%\system32\sccbase.dll 
-regsvr32.exe /s %windir%\system32\slbcsp.dll 
-regsvr32.exe /s %windir%\system32\cryptdlg.dll 
-regsvr32.exe /s %windir%\system32\oleaut32.dll 
-regsvr32.exe /s %windir%\system32\ole32.dll 
-regsvr32.exe /s %windir%\system32\shell32.dll 
-regsvr32.exe /s %windir%\system32\initpki.dll 
-regsvr32.exe /s %windir%\system32\wuapi.dll 
-regsvr32.exe /s %windir%\system32\wuaueng.dll 
-regsvr32.exe /s %windir%\system32\wuaueng1.dll 
-regsvr32.exe /s %windir%\system32\wucltui.dll 
-regsvr32.exe /s %windir%\system32\wups.dll 
-regsvr32.exe /s %windir%\system32\wups2.dll 
-regsvr32.exe /s %windir%\system32\wuweb.dll 
-regsvr32.exe /s %windir%\system32\qmgr.dll 
-regsvr32.exe /s %windir%\system32\qmgrprxy.dll 
-regsvr32.exe /s %windir%\system32\wucltux.dll 
-regsvr32.exe /s %windir%\system32\muweb.dll 
+regsvr32.exe /s %windir%\system32\atl.dll
+regsvr32.exe /s %windir%\system32\urlmon.dll
+regsvr32.exe /s %windir%\system32\mshtml.dll
+regsvr32.exe /s %windir%\system32\shdocvw.dll
+regsvr32.exe /s %windir%\system32\browseui.dll
+regsvr32.exe /s %windir%\system32\jscript.dll
+regsvr32.exe /s %windir%\system32\vbscript.dll
+regsvr32.exe /s %windir%\system32\scrrun.dll
+regsvr32.exe /s %windir%\system32\msxml.dll
+regsvr32.exe /s %windir%\system32\msxml3.dll
+regsvr32.exe /s %windir%\system32\msxml6.dll
+regsvr32.exe /s %windir%\system32\actxprxy.dll
+regsvr32.exe /s %windir%\system32\softpub.dll
+regsvr32.exe /s %windir%\system32\wintrust.dll
+regsvr32.exe /s %windir%\system32\dssenh.dll
+regsvr32.exe /s %windir%\system32\rsaenh.dll
+regsvr32.exe /s %windir%\system32\gpkcsp.dll
+regsvr32.exe /s %windir%\system32\sccbase.dll
+regsvr32.exe /s %windir%\system32\slbcsp.dll
+regsvr32.exe /s %windir%\system32\cryptdlg.dll
+regsvr32.exe /s %windir%\system32\oleaut32.dll
+regsvr32.exe /s %windir%\system32\ole32.dll
+regsvr32.exe /s %windir%\system32\shell32.dll
+regsvr32.exe /s %windir%\system32\initpki.dll
+regsvr32.exe /s %windir%\system32\wuapi.dll
+regsvr32.exe /s %windir%\system32\wuaueng.dll
+regsvr32.exe /s %windir%\system32\wuaueng1.dll
+regsvr32.exe /s %windir%\system32\wucltui.dll
+regsvr32.exe /s %windir%\system32\wups.dll
+regsvr32.exe /s %windir%\system32\wups2.dll
+regsvr32.exe /s %windir%\system32\wuweb.dll
+regsvr32.exe /s %windir%\system32\qmgr.dll
+regsvr32.exe /s %windir%\system32\qmgrprxy.dll
+regsvr32.exe /s %windir%\system32\wucltux.dll
+regsvr32.exe /s %windir%\system32\muweb.dll
 regsvr32.exe /s %windir%\system32\wuwebv.dll
 regsvr32.exe /s %windir%\system32\wudriver.dll
 echo DLL files have been registered successfully.
@@ -539,7 +544,7 @@ echo System cleanup and health checks have been completed.
 
 REM --> Start chkdsk utility and confirm with "yes"
 echo Initiating disk check (CHKDSK) and confirming with "yes"...
-echo y|chkdsk /r
+echo y|chkdsk %SystemDrive% /r
 echo Disk check (CHKDSK) has been initiated.
 
 REM --> Start specified services
@@ -553,4 +558,21 @@ net start appidsvc
 REM --> Restarts computer
 echo Task completed successfully! - Press any key to reboot
 pause >nul
-shutdown /r /t 00 
+shutdown /r /t 00
+exit /b 0
+
+:SafeRename
+set "target=%~1"
+set "backup=%target%.bak"
+if exist "%backup%\" rd /s /q "%backup%" 2>nul
+if exist "%backup%" del /f /q "%backup%" 2>nul
+if exist "%target%\" (
+    ren "%target%" "%~nx1.bak" 2>nul && echo Renamed %target% to %~nx1.bak
+    exit /b 0
+)
+if exist "%target%" (
+    ren "%target%" "%~nx1.bak" 2>nul && echo Renamed %target% to %~nx1.bak
+    exit /b 0
+)
+echo %target% not found; skipping.
+exit /b 0
