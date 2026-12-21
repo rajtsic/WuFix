@@ -1,10 +1,12 @@
+# Everything else: normalize to LF in the repository.
+* text=auto eol=lf
+
 # Batch and PowerShell files must stay byte-exact with CRLF line endings:
 # - cmd.exe relies on CRLF for reliable label/goto parsing
 # - the install command in the README downloads the raw file, which must arrive CRLF
+# These rules come LAST on purpose: in gitattributes the last matching pattern
+# wins, so they override the catch-all above for batch/PowerShell files.
 *.CMD -text
 *.cmd -text
 *.bat -text
 *.ps1 -text
-
-# Everything else: normalize to LF in the repository.
-* text=auto eol=lf
