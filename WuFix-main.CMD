@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions
+set "WUFIX_VERSION=2027.1"
 REM --> ::: sources :::
 REM --> how it started -> https://answers.microsoft.com/en-us/windows/forum/all/windows-update-error/1b2ed12d-7758-43f7-9238-412c915fd317
 REM --> https://github.com/NicoKnowsTech/NicoKnowsTech/blob/main/NKT_TOOL.bat
@@ -24,16 +25,13 @@ if not "%errorlevel%"=="0" (
 ) else ( goto gotAdmin )
 
 :UACPrompt
-REM --> Create a VBScript to prompt for UAC elevation.
-REM --> Keep this simple: this script does not use command-line arguments, and escaping %* inside an echo
-REM --> statement can corrupt the generated VBScript when no arguments are present.
-set "getAdminVbs=%temp%\getadmin.vbs"
-> "%getAdminVbs%" echo Set UAC = CreateObject^("Shell.Application"^)
->> "%getAdminVbs%" echo UAC.ShellExecute "cmd.exe", "/c ""%~f0""", "", "runas", 1
-
-REM --> Run the VBScript to prompt for UAC elevation
-cscript.exe //nologo "%getAdminVbs%"
-del "%getAdminVbs%" 2>nul
+REM --> Elevate with PowerShell instead of a generated VBScript: VBScript became a
+REM --> feature-on-demand with Windows 11 24H2 and is planned for removal, so the
+REM --> old .vbs approach would break self-elevation on future Windows builds.
+REM --> The script path is passed via an environment variable so paths containing
+REM --> spaces or apostrophes (e.g. C:\Users\O'Brien) cannot break the quoting.
+set "WUFIX_SELF=%~f0"
+powershell.exe -NoProfile -Command "try { Start-Process -FilePath $env:WUFIX_SELF -Verb RunAs -WorkingDirectory (Split-Path $env:WUFIX_SELF -Parent) -ErrorAction Stop } catch { Write-Host 'Elevation was cancelled or failed.' }"
 exit /B
 
 :gotAdmin
@@ -76,7 +74,30 @@ if not "%OS_NAME%"=="%OS_NAME:*Windows 11=%" (
     set "windowsOS=win10"
 )
 
+REM --> 2027: Windows 10 reached end of support on 14 October 2025 and the consumer
+REM --> Extended Security Updates program ended on 13 October 2026, so this machine
+REM --> no longer receives security updates. Warn the user, but still allow the run.
+if /i "%windowsOS%"=="win10" (
+    echo.
+    echo WARNING: Windows 10 is end-of-support since 14 October 2025.
+    echo Consumer ESU ended 13 October 2026 - it no longer receives security updates.
+    echo WuFix will still run, but upgrading to Windows 11 is the only supported path:
+    echo https://www.microsoft.com/en-us/windows/end-of-support
+    echo.
+)
 
+
+REM --> 2027: run log in ProgramData, deliberately OUTSIDE the temp folders this
+REM --> script cleans later in the run - a log in %TEMP% would be deleted mid-run.
+REM --> :log appends step markers and :RunLogged tees the full output of the
+REM --> long-running repair tools (DISM, SFC, chkdsk) into the same file.
+set "WUFIX_LOG=%ProgramData%\WuFix-run.log"
+> "%WUFIX_LOG%" echo WuFix run started: %DATE% %TIME%
+>> "%WUFIX_LOG%" echo OS: %OS_NAME%
+>> "%WUFIX_LOG%" echo Version: %WUFIX_VERSION%
+
+echo WuFix version %WUFIX_VERSION%
+echo.
 echo DISCLAIMER: This open-source script automates common IT tasks using built-in Windows commands.
 echo It does not rely on third-party applications or tools.
 echo By using this tool, you accept sole responsibility for any potential damage.
@@ -126,6 +147,8 @@ if /i "%user_input%"=="1" (
 )
 
 
+>> "%WUFIX_LOG%" echo Mode: %user_decision%
+
 REM --->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> for all including wufix  <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
 
 
@@ -147,9 +170,11 @@ for /l %%i in (30,-1,1) do (
     echo Remaining time: %%i seconds
 )
 echo Restore may be completed. Proceeding with the script..
+call :log "Restore point phase done"
 
 
 REM --> Stop specified services
+call :log "Stopping services"
 echo Stopping services...
 echo Stopping Background Intelligent Transfer Service (BITS)...
 echo y|net stop bits
@@ -173,6 +198,7 @@ echo Resetting Winsock configuration to default settings...
 netsh winsock reset
 netsh winsock reset proxy
 echo Winsock configuration has been reset to default settings.
+call :log "Winsock reset done"
 
 
 REM --> Set the startup type as automatic for the services: trustedinstaller, wuauserv,bits and cryptsvc
@@ -195,6 +221,7 @@ for %%s in (%services%) do (
     )
 )
 echo Startup type set as automatic for the services.
+call :log "Service startup types set to automatic"
 
 REM ---> if user choose only wufix, we will jump over to only wufix part.
 if /i "%user_decision%"=="wufix" (
@@ -248,14 +275,12 @@ reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search" /v "AllowSearc
 echo Cortana has been disabled globally.
 
 
-REM --> Duplicate Performance power plan
-powercfg -duplicatescheme 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
-
-REM --> Set the power plan to "Big Performance" as active plan
-powercfg -setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
-
-REM --> Change the name of the power plan to "Big Performance"
-powercfg -changename 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c "Big Performance"
+REM --> Activate a high-performance power plan. The old code duplicated the built-in
+REM --> High Performance scheme but then activated and renamed the built-in GUID
+REM --> instead of the duplicate, which orphaned the copy and renamed a built-in
+REM --> scheme. Now: activate the built-in scheme when present; otherwise duplicate
+REM --> it, rename the copy to "Big Performance" and activate that.
+powershell.exe -NoProfile -Command "$b='8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'; if(-not (powercfg /list | Select-String -SimpleMatch $b)){ $o=(powercfg -duplicatescheme $b | Out-String); $g=[regex]::Matches($o,'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}') | Where-Object { $_.Value -ne $b } | Select-Object -First 1; if($g){ $b=$g.Value; powercfg -changename $b 'Big Performance'; powercfg -setactive $b; Write-Host 'Created power scheme Big Performance and set it active.' } else { Write-Host 'Could not duplicate the High Performance power scheme; keeping the current plan.' } } else { powercfg -setactive $b; Write-Host 'Set the built-in High Performance power scheme active.' }"
 
 REM --> Add registry values to enable Processor Performance Boost Mode - some computer is not compatible with this, and will not enable this.
 echo Adding registry values enable Processor Performance Boost Mode...
@@ -319,17 +344,9 @@ if "%ERRORLEVEL%"=="0" (
 )
 echo Microsoft New Teams is not running.
 
-REM ---> Check if Old Microsoft Teams is running
-:checkOldTeams
-tasklist /fi "imagename eq Teams.exe" 2>NUL | find /i /n "Teams.exe">NUL
-if "%ERRORLEVEL%"=="0" (
-    echo Old Microsoft Teams is running.
-    echo Exiting Old Microsoft Teams.
-    REM ---> Terminate Old Microsoft Teams
-    taskkill /f /im "Teams.exe"
-    goto checkOldTeams
-)
-echo Microsoft Old Teams is not running.
+REM ---> 2027: the old Microsoft Teams client (Teams.exe) was retired by Microsoft
+REM ---> in July 2024, so its kill-loop has been removed. Only the new Teams client
+REM ---> (ms-teams.exe) is handled above.
 
 
 REM ---> Deleting Teams cache
@@ -347,7 +364,14 @@ echo Outlook cache deleted...
 
 
 REM ---> try to update office if possible
-"C:\Program Files\Common Files\microsoft shared\ClickToRun\OfficeC2RClient.exe" /update user
+REM --> 2027: guard the call - OfficeC2RClient.exe does not exist on machines
+REM --> without Click-to-Run Office, and the old code failed with a confusing error.
+set "C2R_CLIENT=C:\Program Files\Common Files\microsoft shared\ClickToRun\OfficeC2RClient.exe"
+if exist "%C2R_CLIENT%" (
+    "%C2R_CLIENT%" /update user
+) else (
+    echo Office Click-to-Run client not found; skipping Office update.
+)
 
 
 REM --> Enable, use printscreen to open snipping tool
@@ -408,6 +432,7 @@ REM --->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> WuFix only from here <<<<<<
 REM --> Remove Temporary Files
 REM --> Deletes temporary files from the Windows system directories
 REM --> Cleans up the Windows temp folder, prefetch files, and user temp folder
+call :log "Cleaning temporary files"
 echo Starting to clean Temporary file from Windws system directories...
 echo.
 del /s /f /q "%SystemRoot%\Temp\*.*" 2> nul
@@ -417,28 +442,18 @@ del /s /f /q "%SystemRoot%\Prefetch\*.*" 2> nul
 del /s /f /q "%temp%\*.*" 2> nul
 rd /s /q "%temp%" 2> nul
 md "%temp%" 2> nul
-rd /s /q c:\windows\tempor~1 2> nul
-del /f /q c:\windows\tempor~1 2> nul
-rd /s /q "%SystemRoot%\Temp" 2> nul
-del /f /q c:\windows\temp 2> nul
-rd /s /q c:\windows\tmp 2> nul
-del /f /q c:\windows\tmp 2> nul
-rd /s /q c:\windows\ff*.tmp 2> nul
-del /f /q c:\windows\ff*.tmp 2> nul
-rd /s /q c:\windows\history 2> nul
-del /f /q c:\windows\history 2> nul
-rd /s /q c:\windows\cookies 2> nul
-del /f /q c:\windows\cookies 2> nul
-rd /s /q c:\windows\recent 2> nul
-del /f /q c:\windows\recent 2> nul
-rd /s /q c:\windows\spool\printers 2> nul
-del /f /q c:\windows\spool\printers 2> nul
-del c:\WIN386.SWP 2> nul
+rd /s /q "%SystemRoot%\tmp" 2> nul
+md "%SystemRoot%\tmp" 2> nul
+rd /s /q "%SystemRoot%\spool\printers" 2> nul
+REM --> 2027: removed dead cleanup paths from the Windows 3.x/XP era
+REM --> (WIN386.SWP, windows\history, cookies, recent, ff*.tmp), the redundant
+REM --> 8.3-name duplicates of the temp folders, and the no-op del-on-directory calls.
 echo.
 echo Temporary files removed.
 
 
 REM --> Delete and reset Windows Update policies
+call :log "Resetting Windows Update policies"
 echo Deleting and resetting Windows Update policies...
 reg delete "HKCU\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" /f 2>nul
 reg delete "HKEY_USERS\%SID%\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" /f 2>nul
@@ -457,6 +472,7 @@ echo BITS cache has been deleted.
 
 
 REM --> Clear Windows Update cache by renaming files and folders
+call :log "Clearing BITS and Windows Update caches"
 echo Clearing Windows Update cache...
 call :SafeRename "%SYSTEMROOT%\winsxs\pending.xml"
 call :SafeRename "%SYSTEMROOT%\SoftwareDistribution"
@@ -472,53 +488,19 @@ sc.exe sdset wuauserv D:(A;;CCLCSWRPLORC;;;AU)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;B
 echo BITS service and Windows Update service have been reset to the default security descriptor.
 
 
-REM --> Register DLL files
-echo Registering DLL files...
-regsvr32.exe /s %windir%\system32\atl.dll
-regsvr32.exe /s %windir%\system32\urlmon.dll
-regsvr32.exe /s %windir%\system32\mshtml.dll
-regsvr32.exe /s %windir%\system32\shdocvw.dll
-regsvr32.exe /s %windir%\system32\browseui.dll
-regsvr32.exe /s %windir%\system32\jscript.dll
-regsvr32.exe /s %windir%\system32\vbscript.dll
-regsvr32.exe /s %windir%\system32\scrrun.dll
-regsvr32.exe /s %windir%\system32\msxml.dll
-regsvr32.exe /s %windir%\system32\msxml3.dll
-regsvr32.exe /s %windir%\system32\msxml6.dll
-regsvr32.exe /s %windir%\system32\actxprxy.dll
-regsvr32.exe /s %windir%\system32\softpub.dll
-regsvr32.exe /s %windir%\system32\wintrust.dll
-regsvr32.exe /s %windir%\system32\dssenh.dll
-regsvr32.exe /s %windir%\system32\rsaenh.dll
-regsvr32.exe /s %windir%\system32\gpkcsp.dll
-regsvr32.exe /s %windir%\system32\sccbase.dll
-regsvr32.exe /s %windir%\system32\slbcsp.dll
-regsvr32.exe /s %windir%\system32\cryptdlg.dll
-regsvr32.exe /s %windir%\system32\oleaut32.dll
-regsvr32.exe /s %windir%\system32\ole32.dll
-regsvr32.exe /s %windir%\system32\shell32.dll
-regsvr32.exe /s %windir%\system32\initpki.dll
-regsvr32.exe /s %windir%\system32\wuapi.dll
-regsvr32.exe /s %windir%\system32\wuaueng.dll
-regsvr32.exe /s %windir%\system32\wuaueng1.dll
-regsvr32.exe /s %windir%\system32\wucltui.dll
-regsvr32.exe /s %windir%\system32\wups.dll
-regsvr32.exe /s %windir%\system32\wups2.dll
-regsvr32.exe /s %windir%\system32\wuweb.dll
-regsvr32.exe /s %windir%\system32\qmgr.dll
-regsvr32.exe /s %windir%\system32\qmgrprxy.dll
-regsvr32.exe /s %windir%\system32\wucltux.dll
-regsvr32.exe /s %windir%\system32\muweb.dll
-regsvr32.exe /s %windir%\system32\wuwebv.dll
-regsvr32.exe /s %windir%\system32\wudriver.dll
-echo DLL files have been registered successfully.
+REM --> 2027: the Windows 7-era "register DLL files" block has been removed. Most of
+REM --> the listed DLLs no longer exist on Windows 10/11, and regsvr32 /s failed
+REM --> silently on missing files while the script still reported success. The DISM
+REM --> /RestoreHealth and SFC /SCANNOW steps below are the supported repair path.
 
 
 REM --> Starting Automating Disk Cleanup tool in Windows
+call :log "Running Disk Cleanup (cleanmgr)"
 start cmd /k "cleanmgr.exe /d C: /verylowdisk && exit"
 
 
 REM --> Update Windows Update policy
+call :log "Refreshing group policy (gpupdate)"
 echo Updating Windows Update policy...
 echo If stuck on "Updating policy..." for more than 10 minutes, press Ctrl + C once to keep it going.
 echo n|gpupdate /force
@@ -527,27 +509,40 @@ echo Windows Update policy has been updated.
 
 REM --> Perform system cleanup and health checks
 echo Performing system cleanup and health checks...
+call :log "Cleaning up unused driver packages"
 echo Cleaning up unused drivers...
 rundll32.exe pnpclean.dll,RunDLL_PnpClean /DRIVERS /MAXCLEAN
 
+call :log "DISM: scanning the system image"
 echo Scanning the system image for health issues...
-Dism /Online /Cleanup-Image /ScanHealth
-Dism /Online /Cleanup-Image /CheckHealth
+call :RunLogged Dism /Online /Cleanup-Image /ScanHealth
+call :RunLogged Dism /Online /Cleanup-Image /CheckHealth
 
+call :log "DISM: restoring the system image"
 echo Restoring the system image to a healthy state...
-Dism /Online /Cleanup-Image /RestoreHealth
+call :RunLogged Dism /Online /Cleanup-Image /RestoreHealth
 
+call :log "DISM: component cleanup"
 echo Starting component cleanup...
-Dism /online /Cleanup-Image /StartComponentCleanup
+call :RunLogged Dism /Online /Cleanup-Image /StartComponentCleanup
 
+call :log "SFC: scanning system files"
 echo Scanning system files for integrity violations...
-Sfc /ScanNow
+call :RunLogged Sfc /SCANNOW
 echo System cleanup and health checks have been completed.
 
-REM --> Start chkdsk utility and confirm with "yes"
-echo Initiating disk check (CHKDSK) and confirming with "yes"...
-echo y|chkdsk %SystemDrive% /r
-echo Disk check (CHKDSK) has been initiated.
+REM --> 2027: use the online /scan instead of /r. /r forces a full offline surface
+REM --> scan that is slow and adds unnecessary wear on SSD/NVMe system drives.
+REM --> /scan checks the file system while the volume stays online and repairs what
+REM --> it can online. Defects that need offline repair are captured in the run log
+REM --> and explicitly queued for the reboot this script performs anyway, by
+REM --> scheduling a boot-time /spotfix pass (a quick no-op on a healthy volume).
+call :log "CHKDSK: online scan of %SystemDrive%"
+echo Initiating online disk check (CHKDSK /scan)...
+call :RunLogged chkdsk %SystemDrive% /scan
+echo Scheduling boot-time disk repair (chkdsk /spotfix) for the upcoming reboot...
+echo y|chkdsk %SystemDrive% /spotfix
+echo Disk check (CHKDSK /scan) has been completed; /spotfix scheduled at reboot.
 
 REM --> Start specified services
 echo Starting services...
@@ -558,6 +553,7 @@ net start cryptsvc
 net start appidsvc
 
 REM --> Restarts computer
+call :log "All tasks completed - rebooting"
 echo Task completed successfully! - Press any key to reboot
 pause >nul
 shutdown /r /t 00
@@ -577,4 +573,19 @@ if exist "%target%" (
     exit /b 0
 )
 echo %target% not found; skipping.
+exit /b 0
+
+REM --> :log "message" - print a step marker to the console and append it to the run log.
+:log
+echo %~1
+>> "%WUFIX_LOG%" echo [%DATE% %TIME%] %~1
+exit /b 0
+
+REM --> :RunLogged <command ...> - run a command and tee its output into the run log,
+REM --> so the console still shows progress while a full transcript is kept.
+:RunLogged
+REM --> The log path travels via the environment variable, not interpolation:
+REM --> a %TEMP% path containing an apostrophe (C:\Users\O'Brien\...) would
+REM --> otherwise terminate the PowerShell single-quoted literal and break the run.
+powershell.exe -NoProfile -Command "%* 2>&1 | Tee-Object -FilePath $env:WUFIX_LOG -Append"
 exit /b 0

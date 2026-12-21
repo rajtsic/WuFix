@@ -81,14 +81,26 @@ The launch command intentionally uses `curl.exe -L --fail -o` and `%USERPROFILE%
 
 Current Windows 10/11 compatibility notes:
 
-- The script now uses PowerShell/CIM for OS detection and System Restore setup instead of WMIC, because WMIC is deprecated and is removed from newer Windows 11 feature updates.
+- Windows 10 reached end of support on 14 October 2025 (consumer ESU ended 13 October 2026). The script still runs on Windows 10 but shows an end-of-support warning; Windows 11 is the only supported path.
+- The script uses PowerShell/CIM for OS detection, System Restore setup and UAC self-elevation instead of WMIC and VBScript, because both WMIC and VBScript are deprecated or removed on newer Windows builds.
 - Running the script from an already elevated Command Prompt is supported; it no longer depends on a temporary SID file that only existed after UAC self-elevation.
 - Missing optional services or cache folders are skipped instead of stopping the full run.
+- The disk check uses the online `chkdsk /scan` instead of `/r`: no full surface scan, no unnecessary wear on SSD/NVMe drives. Defects that need offline repair are queued for the upcoming reboot via a scheduled boot-time `chkdsk /spotfix` pass (a quick no-op when the volume is healthy).
+- A run log is written to `%ProgramData%\WuFix-run.log` (outside the temp folders the script cleans) with step markers plus the full output of DISM, SFC and chkdsk. Attach it when asking for help.
+
+### 2027 edition changes
+
+- UAC self-elevation switched from generated VBScript to PowerShell (`Start-Process -Verb RunAs`), because VBScript became a feature-on-demand with Windows 11 24H2 and is planned for removal.
+- Fixed the power-plan step: it used to duplicate the High Performance scheme but then activate and rename the built-in scheme instead of the duplicate. Now the built-in scheme is activated when present, otherwise a renamed copy ("Big Performance") is created and activated.
+- Removed the Windows 7-era `regsvr32` DLL re-registration block (those DLLs no longer exist on Windows 10/11; DISM and SFC are the supported repair path).
+- Removed dead cleanup paths from the Windows 3.x/XP era (`WIN386.SWP`, `windows\history`, `cookies`, `recent`, `ff*.tmp`) and the old Microsoft Teams kill-loop (retired July 2024).
+- The Office update step now checks that `OfficeC2RClient.exe` exists before running it.
+- Added the run log described above, a version stamp, and `.gitattributes` enforcement of CRLF line endings.
 
 ## Runtime
 
 The script may take some time to complete, depending on your system's hardware and the tasks being performed. On average, it takes about 20-30 minutes to run within CMD.
-The script will prompt you to reboot, and after that, the chkdsk scan can take an additional 20-30 minutes or even longer.
+The script will prompt you to reboot at the end. The disk check now runs online (`chkdsk /scan`), so it no longer adds a long offline scan after the reboot; defects needing offline repair are queued for a boot-time `/spotfix` pass at that reboot.
 
 ## Support and Feedback
 
