@@ -70,6 +70,18 @@ if not "%OS_NAME%"=="%OS_NAME:*Windows 11=%" (
     set "windowsOS=win10"
 )
 
+REM --> 2027: Windows 10 reached end of support on 14 October 2025 and the consumer
+REM --> Extended Security Updates program ended on 13 October 2026, so this machine
+REM --> no longer receives security updates. Warn the user, but still allow the run.
+if /i "%windowsOS%"=="win10" (
+    echo.
+    echo WARNING: Windows 10 is end-of-support since 14 October 2025.
+    echo Consumer ESU ended 13 October 2026 - it no longer receives security updates.
+    echo WuFix will still run, but upgrading to Windows 11 is the only supported path:
+    echo https://www.microsoft.com/en-us/windows/end-of-support
+    echo.
+)
+
 
 echo DISCLAIMER: This open-source script automates common IT tasks using built-in Windows commands.
 echo It does not rely on third-party applications or tools.
