@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions
+set "WUFIX_VERSION=2027.1"
 REM --> ::: sources :::
 REM --> how it started -> https://answers.microsoft.com/en-us/windows/forum/all/windows-update-error/1b2ed12d-7758-43f7-9238-412c915fd317
 REM --> https://github.com/NicoKnowsTech/NicoKnowsTech/blob/main/NKT_TOOL.bat
@@ -89,7 +90,10 @@ REM --> chkdsk) into the same file, so results survive the window closing.
 set "WUFIX_LOG=%TEMP%\WuFix-run.log"
 > "%WUFIX_LOG%" echo WuFix run started: %DATE% %TIME%
 >> "%WUFIX_LOG%" echo OS: %OS_NAME%
+>> "%WUFIX_LOG%" echo Version: %WUFIX_VERSION%
 
+echo WuFix version %WUFIX_VERSION%
+echo.
 echo DISCLAIMER: This open-source script automates common IT tasks using built-in Windows commands.
 echo It does not rely on third-party applications or tools.
 echo By using this tool, you accept sole responsibility for any potential damage.
