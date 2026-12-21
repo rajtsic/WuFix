@@ -548,10 +548,13 @@ echo Scanning system files for integrity violations...
 Sfc /ScanNow
 echo System cleanup and health checks have been completed.
 
-REM --> Start chkdsk utility and confirm with "yes"
-echo Initiating disk check (CHKDSK) and confirming with "yes"...
-echo y|chkdsk %SystemDrive% /r
-echo Disk check (CHKDSK) has been initiated.
+REM --> 2027: use the online /scan instead of /r. /r forces a full surface scan that
+REM --> is slow and adds unnecessary wear on SSD/NVMe system drives. /scan checks the
+REM --> file system while the volume is online and schedules a /spotfix repair at the
+REM --> next restart when problems are found. The script reboots at the end anyway.
+echo Initiating online disk check (CHKDSK /scan)...
+chkdsk %SystemDrive% /scan
+echo Disk check (CHKDSK /scan) has been completed.
 
 REM --> Start specified services
 echo Starting services...
