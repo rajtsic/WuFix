@@ -533,13 +533,15 @@ echo System cleanup and health checks have been completed.
 REM --> 2027: use the online /scan instead of /r. /r forces a full offline surface
 REM --> scan that is slow and adds unnecessary wear on SSD/NVMe system drives.
 REM --> /scan checks the file system while the volume stays online and repairs what
-REM --> it can online. Defects that need offline repair are reported in the output
-REM --> and captured in the run log; they are NOT scheduled automatically by this
-REM --> script - fix them explicitly with "chkdsk /spotfix" if the scan reports them.
+REM --> it can online. Defects that need offline repair are captured in the run log
+REM --> and explicitly queued for the reboot this script performs anyway, by
+REM --> scheduling a boot-time /spotfix pass (a quick no-op on a healthy volume).
 call :log "CHKDSK: online scan of %SystemDrive%"
 echo Initiating online disk check (CHKDSK /scan)...
 call :RunLogged chkdsk %SystemDrive% /scan
-echo Disk check (CHKDSK /scan) has been completed.
+echo Scheduling boot-time disk repair (chkdsk /spotfix) for the upcoming reboot...
+echo y|chkdsk %SystemDrive% /spotfix
+echo Disk check (CHKDSK /scan) has been completed; /spotfix scheduled at reboot.
 
 REM --> Start specified services
 echo Starting services...
