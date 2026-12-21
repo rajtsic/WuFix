@@ -85,8 +85,8 @@ Current Windows 10/11 compatibility notes:
 - The script uses PowerShell/CIM for OS detection, System Restore setup and UAC self-elevation instead of WMIC and VBScript, because both WMIC and VBScript are deprecated or removed on newer Windows builds.
 - Running the script from an already elevated Command Prompt is supported; it no longer depends on a temporary SID file that only existed after UAC self-elevation.
 - Missing optional services or cache folders are skipped instead of stopping the full run.
-- The disk check uses the online `chkdsk /scan` instead of `/r`: no full surface scan, no unnecessary wear on SSD/NVMe drives. Defects that need offline repair are reported in the scan output and the run log; fix them with `chkdsk /spotfix` (they are not scheduled automatically).
-- A run log is written to `%TEMP%\WuFix-run.log` with step markers plus the full output of DISM, SFC and chkdsk. Attach it when asking for help.
+- The disk check uses the online `chkdsk /scan` instead of `/r`: no full surface scan, no unnecessary wear on SSD/NVMe drives. Defects that need offline repair are queued for the upcoming reboot via a scheduled boot-time `chkdsk /spotfix` pass (a quick no-op when the volume is healthy).
+- A run log is written to `%ProgramData%\WuFix-run.log` (outside the temp folders the script cleans) with step markers plus the full output of DISM, SFC and chkdsk. Attach it when asking for help.
 
 ### 2027 edition changes
 
@@ -100,7 +100,7 @@ Current Windows 10/11 compatibility notes:
 ## Runtime
 
 The script may take some time to complete, depending on your system's hardware and the tasks being performed. On average, it takes about 20-30 minutes to run within CMD.
-The script will prompt you to reboot at the end. The disk check now runs online (`chkdsk /scan`), so it no longer adds a long offline scan after the reboot; if the scan reports defects that need offline repair, run `chkdsk /spotfix` to fix them.
+The script will prompt you to reboot at the end. The disk check now runs online (`chkdsk /scan`), so it no longer adds a long offline scan after the reboot; defects needing offline repair are queued for a boot-time `/spotfix` pass at that reboot.
 
 ## Support and Feedback
 

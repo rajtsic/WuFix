@@ -87,10 +87,11 @@ if /i "%windowsOS%"=="win10" (
 )
 
 
-REM --> 2027: run log in the user's temp folder. :log appends step markers and
-REM --> :RunLogged tees the full output of the long-running repair tools (DISM, SFC,
-REM --> chkdsk) into the same file, so results survive the window closing.
-set "WUFIX_LOG=%TEMP%\WuFix-run.log"
+REM --> 2027: run log in ProgramData, deliberately OUTSIDE the temp folders this
+REM --> script cleans later in the run - a log in %TEMP% would be deleted mid-run.
+REM --> :log appends step markers and :RunLogged tees the full output of the
+REM --> long-running repair tools (DISM, SFC, chkdsk) into the same file.
+set "WUFIX_LOG=%ProgramData%\WuFix-run.log"
 > "%WUFIX_LOG%" echo WuFix run started: %DATE% %TIME%
 >> "%WUFIX_LOG%" echo OS: %OS_NAME%
 >> "%WUFIX_LOG%" echo Version: %WUFIX_VERSION%

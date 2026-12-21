@@ -18,9 +18,9 @@ behavior is preserved except where a step was broken, dead, or unsafe.
   or duplicates it, renames the copy to "Big Performance", and activates that.
 - **Office update** step checks that `OfficeC2RClient.exe` exists before running it.
 - **Disk check** switched from `chkdsk /r` (full offline surface scan, slow and
-  unnecessarily hard on SSD/NVMe system drives) to online `chkdsk /scan`; defects
-  that need offline repair are reported in the output and log for an explicit
-  `chkdsk /spotfix` instead of being scheduled blindly.
+  unnecessarily hard on SSD/NVMe system drives) to online `chkdsk /scan`, with a
+  boot-time `/spotfix` pass scheduled for the upcoming reboot so defects needing
+  offline repair are actually queued (a quick no-op on a healthy volume).
 - Normalized the `Sfc /ScanNow` switch to `Sfc /SCANNOW`.
 
 ### Removed
@@ -34,8 +34,9 @@ behavior is preserved except where a step was broken, dead, or unsafe.
   July 2024. Only the new Teams client is handled.
 
 ### Added
-- **Run log** at `%TEMP%\WuFix-run.log`: step markers plus the full teed output of
-  DISM, SFC and chkdsk, so results survive the window closing.
+- **Run log** at `%ProgramData%\WuFix-run.log`, outside the temp folders the script
+  cleans: step markers plus the full teed output of DISM, SFC and chkdsk, so results
+  survive the window closing and the mid-run temp cleanup.
 - **Windows 10 end-of-support warning** (support ended 14 October 2025; consumer
   ESU ended 13 October 2026). The script still runs on Windows 10.
 - **Version stamp** (`WUFIX_VERSION`) printed at startup and written to the log.
