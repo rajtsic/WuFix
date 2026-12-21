@@ -254,14 +254,12 @@ reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search" /v "AllowSearc
 echo Cortana has been disabled globally.
 
 
-REM --> Duplicate Performance power plan
-powercfg -duplicatescheme 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
-
-REM --> Set the power plan to "Big Performance" as active plan
-powercfg -setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
-
-REM --> Change the name of the power plan to "Big Performance"
-powercfg -changename 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c "Big Performance"
+REM --> Activate a high-performance power plan. The old code duplicated the built-in
+REM --> High Performance scheme but then activated and renamed the built-in GUID
+REM --> instead of the duplicate, which orphaned the copy and renamed a built-in
+REM --> scheme. Now: activate the built-in scheme when present; otherwise duplicate
+REM --> it, rename the copy to "Big Performance" and activate that.
+powershell.exe -NoProfile -Command "$b='8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'; if(-not (powercfg /list | Select-String -SimpleMatch $b)){ $o=(powercfg -duplicatescheme $b | Out-String); $g=[regex]::Matches($o,'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}') | Where-Object { $_.Value -ne $b } | Select-Object -First 1; if($g){ $b=$g.Value; powercfg -changename $b 'Big Performance'; Write-Host 'Created power scheme Big Performance and set it active.' } else { Write-Host 'Could not duplicate the High Performance power scheme; keeping the current plan.' } } else { powercfg -setactive $b; Write-Host 'Set the built-in High Performance power scheme active.' }"
 
 REM --> Add registry values to enable Processor Performance Boost Mode - some computer is not compatible with this, and will not enable this.
 echo Adding registry values enable Processor Performance Boost Mode...
