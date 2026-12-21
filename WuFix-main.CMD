@@ -83,6 +83,13 @@ if /i "%windowsOS%"=="win10" (
 )
 
 
+REM --> 2027: run log in the user's temp folder. :log appends step markers and
+REM --> :RunLogged tees the full output of the long-running repair tools (DISM, SFC,
+REM --> chkdsk) into the same file, so results survive the window closing.
+set "WUFIX_LOG=%TEMP%\WuFix-run.log"
+> "%WUFIX_LOG%" echo WuFix run started: %DATE% %TIME%
+>> "%WUFIX_LOG%" echo OS: %OS_NAME%
+
 echo DISCLAIMER: This open-source script automates common IT tasks using built-in Windows commands.
 echo It does not rely on third-party applications or tools.
 echo By using this tool, you accept sole responsibility for any potential damage.
@@ -132,6 +139,8 @@ if /i "%user_input%"=="1" (
 )
 
 
+>> "%WUFIX_LOG%" echo Mode: %user_decision%
+
 REM --->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> for all including wufix  <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
 
 
@@ -153,9 +162,11 @@ for /l %%i in (30,-1,1) do (
     echo Remaining time: %%i seconds
 )
 echo Restore may be completed. Proceeding with the script..
+call :log "Restore point phase done"
 
 
 REM --> Stop specified services
+call :log "Stopping services"
 echo Stopping services...
 echo Stopping Background Intelligent Transfer Service (BITS)...
 echo y|net stop bits
@@ -179,6 +190,7 @@ echo Resetting Winsock configuration to default settings...
 netsh winsock reset
 netsh winsock reset proxy
 echo Winsock configuration has been reset to default settings.
+call :log "Winsock reset done"
 
 
 REM --> Set the startup type as automatic for the services: trustedinstaller, wuauserv,bits and cryptsvc
@@ -201,6 +213,7 @@ for %%s in (%services%) do (
     )
 )
 echo Startup type set as automatic for the services.
+call :log "Service startup types set to automatic"
 
 REM ---> if user choose only wufix, we will jump over to only wufix part.
 if /i "%user_decision%"=="wufix" (
@@ -411,6 +424,7 @@ REM --->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> WuFix only from here <<<<<<
 REM --> Remove Temporary Files
 REM --> Deletes temporary files from the Windows system directories
 REM --> Cleans up the Windows temp folder, prefetch files, and user temp folder
+call :log "Cleaning temporary files"
 echo Starting to clean Temporary file from Windws system directories...
 echo.
 del /s /f /q "%SystemRoot%\Temp\*.*" 2> nul
@@ -431,6 +445,7 @@ echo Temporary files removed.
 
 
 REM --> Delete and reset Windows Update policies
+call :log "Resetting Windows Update policies"
 echo Deleting and resetting Windows Update policies...
 reg delete "HKCU\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" /f 2>nul
 reg delete "HKEY_USERS\%SID%\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate" /f 2>nul
@@ -449,6 +464,7 @@ echo BITS cache has been deleted.
 
 
 REM --> Clear Windows Update cache by renaming files and folders
+call :log "Clearing BITS and Windows Update caches"
 echo Clearing Windows Update cache...
 call :SafeRename "%SYSTEMROOT%\winsxs\pending.xml"
 call :SafeRename "%SYSTEMROOT%\SoftwareDistribution"
@@ -471,10 +487,12 @@ REM --> /RestoreHealth and SFC /SCANNOW steps below are the supported repair pat
 
 
 REM --> Starting Automating Disk Cleanup tool in Windows
+call :log "Running Disk Cleanup (cleanmgr)"
 start cmd /k "cleanmgr.exe /d C: /verylowdisk && exit"
 
 
 REM --> Update Windows Update policy
+call :log "Refreshing group policy (gpupdate)"
 echo Updating Windows Update policy...
 echo If stuck on "Updating policy..." for more than 10 minutes, press Ctrl + C once to keep it going.
 echo n|gpupdate /force
@@ -483,29 +501,35 @@ echo Windows Update policy has been updated.
 
 REM --> Perform system cleanup and health checks
 echo Performing system cleanup and health checks...
+call :log "Cleaning up unused driver packages"
 echo Cleaning up unused drivers...
 rundll32.exe pnpclean.dll,RunDLL_PnpClean /DRIVERS /MAXCLEAN
 
+call :log "DISM: scanning the system image"
 echo Scanning the system image for health issues...
-Dism /Online /Cleanup-Image /ScanHealth
-Dism /Online /Cleanup-Image /CheckHealth
+call :RunLogged Dism /Online /Cleanup-Image /ScanHealth
+call :RunLogged Dism /Online /Cleanup-Image /CheckHealth
 
+call :log "DISM: restoring the system image"
 echo Restoring the system image to a healthy state...
-Dism /Online /Cleanup-Image /RestoreHealth
+call :RunLogged Dism /Online /Cleanup-Image /RestoreHealth
 
+call :log "DISM: component cleanup"
 echo Starting component cleanup...
-Dism /online /Cleanup-Image /StartComponentCleanup
+call :RunLogged Dism /Online /Cleanup-Image /StartComponentCleanup
 
+call :log "SFC: scanning system files"
 echo Scanning system files for integrity violations...
-Sfc /ScanNow
+call :RunLogged Sfc /SCANNOW
 echo System cleanup and health checks have been completed.
 
 REM --> 2027: use the online /scan instead of /r. /r forces a full surface scan that
 REM --> is slow and adds unnecessary wear on SSD/NVMe system drives. /scan checks the
 REM --> file system while the volume is online and schedules a /spotfix repair at the
 REM --> next restart when problems are found. The script reboots at the end anyway.
+call :log "CHKDSK: online scan of %SystemDrive%"
 echo Initiating online disk check (CHKDSK /scan)...
-chkdsk %SystemDrive% /scan
+call :RunLogged chkdsk %SystemDrive% /scan
 echo Disk check (CHKDSK /scan) has been completed.
 
 REM --> Start specified services
@@ -517,6 +541,7 @@ net start cryptsvc
 net start appidsvc
 
 REM --> Restarts computer
+call :log "All tasks completed - rebooting"
 echo Task completed successfully! - Press any key to reboot
 pause >nul
 shutdown /r /t 00
@@ -536,4 +561,16 @@ if exist "%target%" (
     exit /b 0
 )
 echo %target% not found; skipping.
+exit /b 0
+
+REM --> :log "message" - print a step marker to the console and append it to the run log.
+:log
+echo %~1
+>> "%WUFIX_LOG%" echo [%DATE% %TIME%] %~1
+exit /b 0
+
+REM --> :RunLogged <command ...> - run a command and tee its output into the run log,
+REM --> so the console still shows progress while a full transcript is kept.
+:RunLogged
+powershell.exe -NoProfile -Command "%* 2>&1 | Tee-Object -FilePath '%WUFIX_LOG%' -Append"
 exit /b 0
