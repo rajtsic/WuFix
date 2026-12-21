@@ -579,5 +579,8 @@ exit /b 0
 REM --> :RunLogged <command ...> - run a command and tee its output into the run log,
 REM --> so the console still shows progress while a full transcript is kept.
 :RunLogged
-powershell.exe -NoProfile -Command "%* 2>&1 | Tee-Object -FilePath '%WUFIX_LOG%' -Append"
+REM --> The log path travels via the environment variable, not interpolation:
+REM --> a %TEMP% path containing an apostrophe (C:\Users\O'Brien\...) would
+REM --> otherwise terminate the PowerShell single-quoted literal and break the run.
+powershell.exe -NoProfile -Command "%* 2>&1 | Tee-Object -FilePath $env:WUFIX_LOG -Append"
 exit /b 0
