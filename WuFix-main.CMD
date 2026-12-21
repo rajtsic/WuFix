@@ -28,7 +28,10 @@ if not "%errorlevel%"=="0" (
 REM --> Elevate with PowerShell instead of a generated VBScript: VBScript became a
 REM --> feature-on-demand with Windows 11 24H2 and is planned for removal, so the
 REM --> old .vbs approach would break self-elevation on future Windows builds.
-powershell.exe -NoProfile -Command "try { Start-Process -FilePath '%~f0' -Verb RunAs -WorkingDirectory '%~dp0' -ErrorAction Stop } catch { Write-Host 'Elevation was cancelled or failed.' }"
+REM --> The script path is passed via an environment variable so paths containing
+REM --> spaces or apostrophes (e.g. C:\Users\O'Brien) cannot break the quoting.
+set "WUFIX_SELF=%~f0"
+powershell.exe -NoProfile -Command "try { Start-Process -FilePath $env:WUFIX_SELF -Verb RunAs -WorkingDirectory (Split-Path $env:WUFIX_SELF -Parent) -ErrorAction Stop } catch { Write-Host 'Elevation was cancelled or failed.' }"
 exit /B
 
 :gotAdmin
