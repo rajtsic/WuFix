@@ -24,16 +24,10 @@ if not "%errorlevel%"=="0" (
 ) else ( goto gotAdmin )
 
 :UACPrompt
-REM --> Create a VBScript to prompt for UAC elevation.
-REM --> Keep this simple: this script does not use command-line arguments, and escaping %* inside an echo
-REM --> statement can corrupt the generated VBScript when no arguments are present.
-set "getAdminVbs=%temp%\getadmin.vbs"
-> "%getAdminVbs%" echo Set UAC = CreateObject^("Shell.Application"^)
->> "%getAdminVbs%" echo UAC.ShellExecute "cmd.exe", "/c ""%~f0""", "", "runas", 1
-
-REM --> Run the VBScript to prompt for UAC elevation
-cscript.exe //nologo "%getAdminVbs%"
-del "%getAdminVbs%" 2>nul
+REM --> Elevate with PowerShell instead of a generated VBScript: VBScript became a
+REM --> feature-on-demand with Windows 11 24H2 and is planned for removal, so the
+REM --> old .vbs approach would break self-elevation on future Windows builds.
+powershell.exe -NoProfile -Command "try { Start-Process -FilePath '%~f0' -Verb RunAs -WorkingDirectory '%~dp0' -ErrorAction Stop } catch { Write-Host 'Elevation was cancelled or failed.' }"
 exit /B
 
 :gotAdmin
