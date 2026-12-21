@@ -343,7 +343,14 @@ echo Outlook cache deleted...
 
 
 REM ---> try to update office if possible
-"C:\Program Files\Common Files\microsoft shared\ClickToRun\OfficeC2RClient.exe" /update user
+REM --> 2027: guard the call - OfficeC2RClient.exe does not exist on machines
+REM --> without Click-to-Run Office, and the old code failed with a confusing error.
+set "C2R_CLIENT=C:\Program Files\Common Files\microsoft shared\ClickToRun\OfficeC2RClient.exe"
+if exist "%C2R_CLIENT%" (
+    "%C2R_CLIENT%" /update user
+) else (
+    echo Office Click-to-Run client not found; skipping Office update.
+)
 
 
 REM --> Enable, use printscreen to open snipping tool
