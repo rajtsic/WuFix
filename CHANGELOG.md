@@ -18,8 +18,9 @@ behavior is preserved except where a step was broken, dead, or unsafe.
   or duplicates it, renames the copy to "Big Performance", and activates that.
 - **Office update** step checks that `OfficeC2RClient.exe` exists before running it.
 - **Disk check** switched from `chkdsk /r` (full offline surface scan, slow and
-  unnecessarily hard on SSD/NVMe system drives) to online `chkdsk /scan`, which
-  schedules a `/spotfix` repair at the next restart when problems are found.
+  unnecessarily hard on SSD/NVMe system drives) to online `chkdsk /scan`; defects
+  that need offline repair are reported in the output and log for an explicit
+  `chkdsk /spotfix` instead of being scheduled blindly.
 - Normalized the `Sfc /ScanNow` switch to `Sfc /SCANNOW`.
 
 ### Removed

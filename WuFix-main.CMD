@@ -530,10 +530,12 @@ echo Scanning system files for integrity violations...
 call :RunLogged Sfc /SCANNOW
 echo System cleanup and health checks have been completed.
 
-REM --> 2027: use the online /scan instead of /r. /r forces a full surface scan that
-REM --> is slow and adds unnecessary wear on SSD/NVMe system drives. /scan checks the
-REM --> file system while the volume is online and schedules a /spotfix repair at the
-REM --> next restart when problems are found. The script reboots at the end anyway.
+REM --> 2027: use the online /scan instead of /r. /r forces a full offline surface
+REM --> scan that is slow and adds unnecessary wear on SSD/NVMe system drives.
+REM --> /scan checks the file system while the volume stays online and repairs what
+REM --> it can online. Defects that need offline repair are reported in the output
+REM --> and captured in the run log; they are NOT scheduled automatically by this
+REM --> script - fix them explicitly with "chkdsk /spotfix" if the scan reports them.
 call :log "CHKDSK: online scan of %SystemDrive%"
 echo Initiating online disk check (CHKDSK /scan)...
 call :RunLogged chkdsk %SystemDrive% /scan
