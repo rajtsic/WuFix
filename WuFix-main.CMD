@@ -323,17 +323,9 @@ if "%ERRORLEVEL%"=="0" (
 )
 echo Microsoft New Teams is not running.
 
-REM ---> Check if Old Microsoft Teams is running
-:checkOldTeams
-tasklist /fi "imagename eq Teams.exe" 2>NUL | find /i /n "Teams.exe">NUL
-if "%ERRORLEVEL%"=="0" (
-    echo Old Microsoft Teams is running.
-    echo Exiting Old Microsoft Teams.
-    REM ---> Terminate Old Microsoft Teams
-    taskkill /f /im "Teams.exe"
-    goto checkOldTeams
-)
-echo Microsoft Old Teams is not running.
+REM ---> 2027: the old Microsoft Teams client (Teams.exe) was retired by Microsoft
+REM ---> in July 2024, so its kill-loop has been removed. Only the new Teams client
+REM ---> (ms-teams.exe) is handled above.
 
 
 REM ---> Deleting Teams cache
@@ -421,23 +413,12 @@ del /s /f /q "%SystemRoot%\Prefetch\*.*" 2> nul
 del /s /f /q "%temp%\*.*" 2> nul
 rd /s /q "%temp%" 2> nul
 md "%temp%" 2> nul
-rd /s /q c:\windows\tempor~1 2> nul
-del /f /q c:\windows\tempor~1 2> nul
-rd /s /q "%SystemRoot%\Temp" 2> nul
-del /f /q c:\windows\temp 2> nul
-rd /s /q c:\windows\tmp 2> nul
-del /f /q c:\windows\tmp 2> nul
-rd /s /q c:\windows\ff*.tmp 2> nul
-del /f /q c:\windows\ff*.tmp 2> nul
-rd /s /q c:\windows\history 2> nul
-del /f /q c:\windows\history 2> nul
-rd /s /q c:\windows\cookies 2> nul
-del /f /q c:\windows\cookies 2> nul
-rd /s /q c:\windows\recent 2> nul
-del /f /q c:\windows\recent 2> nul
-rd /s /q c:\windows\spool\printers 2> nul
-del /f /q c:\windows\spool\printers 2> nul
-del c:\WIN386.SWP 2> nul
+rd /s /q "%SystemRoot%\tmp" 2> nul
+md "%SystemRoot%\tmp" 2> nul
+rd /s /q "%SystemRoot%\spool\printers" 2> nul
+REM --> 2027: removed dead cleanup paths from the Windows 3.x/XP era
+REM --> (WIN386.SWP, windows\history, cookies, recent, ff*.tmp), the redundant
+REM --> 8.3-name duplicates of the temp folders, and the no-op del-on-directory calls.
 echo.
 echo Temporary files removed.
 
@@ -476,46 +457,10 @@ sc.exe sdset wuauserv D:(A;;CCLCSWRPLORC;;;AU)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;B
 echo BITS service and Windows Update service have been reset to the default security descriptor.
 
 
-REM --> Register DLL files
-echo Registering DLL files...
-regsvr32.exe /s %windir%\system32\atl.dll
-regsvr32.exe /s %windir%\system32\urlmon.dll
-regsvr32.exe /s %windir%\system32\mshtml.dll
-regsvr32.exe /s %windir%\system32\shdocvw.dll
-regsvr32.exe /s %windir%\system32\browseui.dll
-regsvr32.exe /s %windir%\system32\jscript.dll
-regsvr32.exe /s %windir%\system32\vbscript.dll
-regsvr32.exe /s %windir%\system32\scrrun.dll
-regsvr32.exe /s %windir%\system32\msxml.dll
-regsvr32.exe /s %windir%\system32\msxml3.dll
-regsvr32.exe /s %windir%\system32\msxml6.dll
-regsvr32.exe /s %windir%\system32\actxprxy.dll
-regsvr32.exe /s %windir%\system32\softpub.dll
-regsvr32.exe /s %windir%\system32\wintrust.dll
-regsvr32.exe /s %windir%\system32\dssenh.dll
-regsvr32.exe /s %windir%\system32\rsaenh.dll
-regsvr32.exe /s %windir%\system32\gpkcsp.dll
-regsvr32.exe /s %windir%\system32\sccbase.dll
-regsvr32.exe /s %windir%\system32\slbcsp.dll
-regsvr32.exe /s %windir%\system32\cryptdlg.dll
-regsvr32.exe /s %windir%\system32\oleaut32.dll
-regsvr32.exe /s %windir%\system32\ole32.dll
-regsvr32.exe /s %windir%\system32\shell32.dll
-regsvr32.exe /s %windir%\system32\initpki.dll
-regsvr32.exe /s %windir%\system32\wuapi.dll
-regsvr32.exe /s %windir%\system32\wuaueng.dll
-regsvr32.exe /s %windir%\system32\wuaueng1.dll
-regsvr32.exe /s %windir%\system32\wucltui.dll
-regsvr32.exe /s %windir%\system32\wups.dll
-regsvr32.exe /s %windir%\system32\wups2.dll
-regsvr32.exe /s %windir%\system32\wuweb.dll
-regsvr32.exe /s %windir%\system32\qmgr.dll
-regsvr32.exe /s %windir%\system32\qmgrprxy.dll
-regsvr32.exe /s %windir%\system32\wucltux.dll
-regsvr32.exe /s %windir%\system32\muweb.dll
-regsvr32.exe /s %windir%\system32\wuwebv.dll
-regsvr32.exe /s %windir%\system32\wudriver.dll
-echo DLL files have been registered successfully.
+REM --> 2027: the Windows 7-era "register DLL files" block has been removed. Most of
+REM --> the listed DLLs no longer exist on Windows 10/11, and regsvr32 /s failed
+REM --> silently on missing files while the script still reported success. The DISM
+REM --> /RestoreHealth and SFC /SCANNOW steps below are the supported repair path.
 
 
 REM --> Starting Automating Disk Cleanup tool in Windows
