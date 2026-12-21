@@ -1,0 +1,10 @@
+# Batch and PowerShell files must stay byte-exact with CRLF line endings:
+# - cmd.exe relies on CRLF for reliable label/goto parsing
+# - the install command in the README downloads the raw file, which must arrive CRLF
+*.CMD -text
+*.cmd -text
+*.bat -text
+*.ps1 -text
+
+# Everything else: normalize to LF in the repository.
+* text=auto eol=lf
